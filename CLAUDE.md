@@ -248,6 +248,15 @@ These hold in every Android/Gradle project here; the commands above say how they
   before an instrumented run. Both survive a failed compile, so parsing them hands back the previous
   run's numbers. Count from the XML, not Gradle's summary (a cached `UP-TO-DATE` test task reports a
   pass without running anything), and print the newest file's mtime beside the count.
+- **Every `Test` task has a time limit**, about three times a normal full run
+  (`tasks.withType<Test>().configureEach { timeout = Duration.ofMinutes(30) }`, with
+  `import java.time.Duration` as the script's first line: written in full, `java` means the Java plugin's
+  extension and fails; in a Groovy `build.gradle` it is `tasks.withType(Test).configureEach { … }`), and a
+  wait inside a test has its own (`withTimeout` under `runBlocking`). Gradle sets
+  none: on 2026-12-30 one hung test held a build lock for five hours.
+- **Every 3 hours from its start, check whatever still runs**: whether its output and its processor time
+  still move, and what it waits for. "Still running" is not an answer. Stop only a run you started, and find
+  the cause before starting it again.
 - **Lint demands real dashes, ellipses and `<plurals>`** the moment text lands in XML: write them that
   way first, with a quantity string at the call site rather than a formatted count. Fix what lint
   reports; do not baseline new findings.
