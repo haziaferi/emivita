@@ -1,0 +1,6 @@
+# CodeQL for the workflows themselves (docs/SPEC.md R184): untrusted pull request input reaching
+# a run line or a cache, and over-broad permissions.
+name: Emivita actions
+
+queries:
+  - uses: security-extended

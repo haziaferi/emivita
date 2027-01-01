@@ -9,15 +9,10 @@
 #                    what it strips. Shares nothing with the triad, so it runs
 #                    beside it; wall clock is the slower of the two, not the sum.
 #
-# This file used to hold one job on purpose ("splitting would triple the
-# configuration cost"); that reasoning was about splitting the triad, which
-# still is not split. Every action is pinned to a commit SHA with its version
-# beside it, and tools/workflow_check.py refuses anything else.
-#
-# Billing note: runs on this private repository have failed in three seconds
-# since 2026-09-13 ("recent account payments have failed"). That is the
-# account, not these files; tools/workflow_check.py (actionlint + the pin
-# check) is what verifies them until a run can be watched.
+# Every action is pinned to a commit SHA with its version beside it, and
+# tools/workflow_check.py refuses anything else. Every job and every step has a
+# time limit (R184). When GitHub refuses to run these jobs, tools/local_ci.py
+# runs the same steps on the owner's PC and posts the same check names.
 name: CI
 
 on:
@@ -42,16 +37,21 @@ jobs:
 
     steps:
       - name: Check out
+        timeout-minutes: 5
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # gradle-wrapper.jar is the one binary in the tree; this checks it
       # against Gradle's published checksums before anything runs it.
       - name: Validate the Gradle wrapper
+        timeout-minutes: 5
         uses: gradle/actions/wrapper-validation@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
 
       # Every screen the code can show has a place on docs/purpose-map.md, and
       # every SPEC reference there resolves (§7 R86). Standard library only.
       - name: Purpose map matches the code
+        timeout-minutes: 5
         run: python3 tools/purpose_map.py --check
 
       # The other generated or computed artefacts (§7 R100), standard library
@@ -59,25 +59,36 @@ jobs:
       # against the launcher art and the splash circle (R99), code health with
       # its detectors proven live first (R82), and the Italian wording (R81).
       - name: Palette appendix matches the tool
+        timeout-minutes: 5
         run: python3 tools/palette_derive.py --check
       - name: Splash icons match the launcher art
+        timeout-minutes: 5
         run: python3 tools/splash_icon.py --check
       - name: Code health
+        timeout-minutes: 10
         run: python3 tools/code_health.py --selftest && python3 tools/code_health.py --check
       - name: Strings review
+        timeout-minutes: 5
         run: python3 tools/strings_review.py --check
       # The borrowed screen axes' hand-computed cases (R131); the scores themselves need a measured sweep.
       - name: Borrowed axes self-test
+        timeout-minutes: 5
         run: python3 tools/borrowed_axes.py --selftest
       # The spec's format and its history (SPEC R150): a BLOCK (a duplicate or dangling rule number) exits 2,
       # an undecided Acceptance exits 1, formatting findings only print.
       - name: Spec check
+        timeout-minutes: 5
         run: python3 tools/speccheck.py docs/SPEC.md
+      # The CodeQL severity gate and the local CI runner prove their own logic on fixed cases (R184).
+      - name: CI tools self-test
+        timeout-minutes: 5
+        run: python3 tools/sarif_gate.py --selftest && python3 tools/local_ci.py --selftest
 
       # JDK 21 to match gradle/gradle-daemon-jvm.properties (toolchainVersion=21)
       # and app/build.gradle.kts's jvmToolchain(21). Without it Gradle would try
       # to auto-provision a daemon JVM from foojay on every run.
       - name: Set up JDK 21
+        timeout-minutes: 10
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
@@ -87,25 +98,32 @@ jobs:
       # reliably carry API 37 (compileSdk 37, targetSdk 36, AGP 9.4.1), so AGP's own
       # sdkDownload fetches what is missing once this action has set the licences.
       - name: Set up Android SDK
+        timeout-minutes: 10
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         # The default list asks for the legacy `tools` package, which
         # cmdline-tools 16 no longer has; sdkmanager then exits 1.
         with:
           packages: platform-tools
 
+      # Caches ~/.gradle, which now holds Robolectric's Android images too: they
+      # resolve as Gradle dependencies (app/build.gradle.kts, R184), so a cache
+      # hit means the tests download nothing.
       - name: Set up Gradle
+        timeout-minutes: 10
         uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
 
       # The lint gate itself lives in app/build.gradle.kts (abortOnError +
       # warningsAsErrors against lint-baseline.xml), so this fails on any
       # finding not already recorded in the baseline. Nothing to configure here.
       - name: Assemble, test, lint
+        timeout-minutes: 40
         run: ./gradlew assembleDebug testDebugUnitTest lintDebug --stacktrace --continue
 
       # if: always() so a failing run still uploads the report that explains it
       # -- the whole point of R23's finding was a report nobody opened.
       - name: Upload reports
         if: always()
+        timeout-minutes: 10
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: build-reports
@@ -122,15 +140,25 @@ jobs:
 
     steps:
       - name: Check out
+        timeout-minutes: 5
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # This job runs the wrapper too, so it checks it too.
+      - name: Validate the Gradle wrapper
+        timeout-minutes: 5
+        uses: gradle/actions/wrapper-validation@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
 
       - name: Set up JDK 21
+        timeout-minutes: 10
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
           java-version: '21'
 
       - name: Set up Android SDK
+        timeout-minutes: 10
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         # The default list asks for the legacy `tools` package, which
         # cmdline-tools 16 no longer has; sdkmanager then exits 1.
@@ -138,9 +166,11 @@ jobs:
           packages: platform-tools
 
       - name: Set up Gradle
+        timeout-minutes: 10
         uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
 
       - name: Assemble release
+        timeout-minutes: 35
         run: ./gradlew :app:assembleRelease --stacktrace
 
       # Glance maps placed widgets to their provider by class name, and without
@@ -148,9 +178,11 @@ jobs:
       # subclasses into one (docs/SPEC.md §7 R69). A dropped keep does not fail
       # the build, so the gate reads the shipped DEX and asserts the names survived.
       - name: R8 kept the widget classes
+        timeout-minutes: 5
         run: python3 tools/r8_check.py
 
       - name: Upload release APK
+        timeout-minutes: 10
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: app-release

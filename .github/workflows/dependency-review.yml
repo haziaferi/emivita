@@ -31,9 +31,11 @@ jobs:
 
     steps:
       - name: Check out
+        timeout-minutes: 5
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up JDK 21
+        timeout-minutes: 10
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
@@ -41,14 +43,17 @@ jobs:
 
       # AGP has to configure the project to resolve it, and that needs an SDK.
       - name: Set up Android SDK
+        timeout-minutes: 10
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: platform-tools
 
       - name: Submit the Gradle dependency graph
+        timeout-minutes: 20
         uses: gradle/actions/dependency-submission@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
 
       - name: Review the PR's dependency changes
+        timeout-minutes: 10
         uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
         with:
           # The graph submitted a step ago can take a moment to be processed.

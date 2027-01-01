@@ -1,4 +1,6 @@
+import java.io.StringWriter
 import java.time.Duration
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -482,6 +484,40 @@ configurations.all {
     }
 }
 
+// SPEC:R184 Robolectric's Android images come through Gradle and its cache, never from a download during the tests:
+// Maven Central answered those with HTTP 429 on CI. One entry per SDK a test runs on (robolectric.properties and every
+// @Config(sdk)); a missing one fails the test at once with "no artifacts found", and the versions are Robolectric 4.17's.
+// One configuration per image: in a shared one, Gradle's version conflict resolution keeps only the newest.
+val robolectricAndroidAll: List<Configuration> = mapOf(
+    30 to "11-robolectric-6757853",
+    31 to "12-robolectric-7732740",
+    34 to "14-robolectric-10818077",
+    35 to "15-robolectric-13954326",
+).map { (sdk, version) ->
+    configurations.create("robolectricAndroidAll$sdk") {
+        isCanBeConsumed = false
+        isTransitive = false
+        dependencies.add(project.dependencies.create("org.robolectric:android-all-instrumented:$version-i7"))
+    }
+}
+val robolectricDepsFile = layout.buildDirectory.file("robolectric/robolectric-deps.properties")
+val robolectricDeps = tasks.register("robolectricDeps") {
+    val jars: FileCollection = files(robolectricAndroidAll)
+    val out = robolectricDepsFile
+    inputs.files(jars)
+    outputs.file(out)
+    doLast {
+        val map = Properties()
+        jars.files.forEach {
+            map["org.robolectric:android-all-instrumented:" + it.name.removePrefix("android-all-instrumented-").removeSuffix(".jar")] =
+                it.absolutePath
+        }
+        val lines = StringWriter().also { w -> map.store(w, null) }.toString().lines()
+        out.get().asFile.apply { parentFile.mkdirs() }
+            .writeText(lines.filter { it.isNotBlank() && !it.startsWith("#") }.sorted().joinToString("\n", postfix = "\n"))
+    }
+}
+
 // A failing test's message in the console, not only in the HTML report CI does
 // not keep (§7 R104): the tick test's timeout names its case only there.
 tasks.withType<Test>().configureEach {
@@ -496,4 +532,8 @@ tasks.withType<Test>().configureEach {
     // SPEC:R165 a zone with an offset and DST everywhere, CI's UTC runner included: UTC alone hides offset bugs.
     // A scheduling test may pin a zone of its own, never UTC.
     systemProperty("user.timezone", "Europe/Rome")
+    // SPEC:R184 Robolectric reads its Android images from the file robolectricDeps writes.
+    dependsOn(robolectricDeps)
+    inputs.files(robolectricDeps).withPropertyName("robolectricDeps").withPathSensitivity(PathSensitivity.NONE)
+    systemProperty("robolectric-deps.properties", robolectricDepsFile.get().asFile.absolutePath)
 }

@@ -22,6 +22,7 @@ Migration: this file is being migrated topic by topic from `SPEC-legacy.md` (R15
 | D-R154 | Double hyphens in XML comments | 2. Working agreements |
 | O-R155 | How changes land | 2. Working agreements |
 | D-R183 | Merge method | 2. Working agreements |
+| D-R184 | CI independent of GitHub's runners | 2. Working agreements |
 | O-R156 | Public repository | 2. Working agreements |
 | D-R157 | Comment length | 2. Working agreements |
 | O-R158 | Standing practices | 2. Working agreements |
@@ -202,9 +203,9 @@ Emivita reminds one person to take their medicines and keeps the record of what 
 
 ### O-R155 · How changes land
 
-**Rule:** `master` takes changes only by pull request, merged when the four checks below are green. No force-push, no deletion, no bypass.
+**Rule:** `master` takes changes only by pull request, merged when the six checks below are green. A check counts from any source: GitHub's run of the job, or `tools/local_ci.py` posting the job's result under the same name when GitHub refuses to run it (R184). No force-push, no deletion, no bypass.
 
-**Why:** `master` is what gets installed on the phone, and CI finds what no local run can: its first runs failed on three things every local gate had passed (`findings-ledger.md` row 86).
+**Why:** `master` is what gets installed on the phone, and CI finds what no local run can: its first runs failed on three things every local gate had passed (`findings-ledger.md` row 86). Local CI is the check that counts, so a refused or broken GitHub run must not hold a change that passed every step here.
 
 **Values:**
 
@@ -212,14 +213,18 @@ Emivita reminds one person to take their medicines and keeps the record of what 
 |---|---|
 | Build, test, lint | `ci.yml` verify |
 | Release build, R8 gate | `ci.yml` release-gate |
-| Analyze (java-kotlin) | `codeql.yml` |
-| Dependency review | `dependency-review.yml` |
+| Analyze (java-kotlin) | `codeql.yml` analyze |
+| Analyze (python) | `codeql.yml` analyze |
+| Analyze (actions) | `codeql.yml` analyze |
+| Dependency review | `dependency-review.yml` review |
 
-**Evidence:** Ruleset 24953901 ("master: PRs with green CI") requires the four checks and blocks deletion and non-fast-forward pushes, with no bypass actors; checked 2026-11-22.
+**Evidence:** Not checked: the ruleset change to six checks with no source app is made once the pull request that adds R184 has green runs.
 
-**Acceptance:** `gh api repos/haziaferi/emivita/rulesets/24953901` lists the four required checks, `deletion` and `non_fast_forward`, and an empty `bypass_actors`.
+**Acceptance:** `gh api repos/haziaferi/emivita/rulesets/24953901` lists the six required checks with no `integration_id`, `deletion` and `non_fast_forward`, and an empty `bypass_actors`.
 
-**Since:** 2026-11-22 · owner · migrated
+**Not:** A `code_scanning` rule in the ruleset: it waits for GitHub's analysis and cannot take a local result, so a refused run would block the merge; the severity gate sits in each Analyze job instead (R184).
+
+**Since:** 2027-01-01 · owner · agreed rewording
 
 ### D-R183 · Merge method
 
@@ -240,6 +245,33 @@ Emivita reminds one person to take their medicines and keeps the record of what 
 **Not:** A merge commit for every pull request, the method used up to pull request 67.
 
 **Since:** 2026-11-23 · owner · own words
+
+### D-R184 · CI independent of GitHub's runners
+
+**Rule:** Every pull-request check runs the same on this PC as on GitHub, reads nothing from the network during a test, and fails on a CodeQL security result of severity 7.0 or more. The workflows are the single source of the steps; `tools/local_ci.py` runs them here at the pushed commit and posts each job's result under its check name.
+
+**Why:** On 2026-11-23 and twice on 2027-01-01 GitHub's "Build, test, lint" failed on HTTP 429 from Maven Central, which Robolectric asked for its Android images during the tests, and GitHub refused all runs on billing until 2027-01-01. The owner's standing rule is that local CI is the check that counts.
+
+**Values:**
+
+| Part | Where | What it does |
+|---|---|---|
+| Robolectric images | `app/build.gradle.kts` `robolectricDeps` | resolves each SDK image as a Gradle dependency, cached by `setup-gradle`, and hands Robolectric their paths through `robolectric-deps.properties` |
+| Time limits | every workflow job and step | `timeout-minutes` on each; `local_ci.py` applies the same and kills the process tree |
+| CodeQL java-kotlin | `.github/codeql/java-kotlin.yml` | `security-and-quality` over a traced `assembleDebug`; tests are not compiled, so not analysed |
+| CodeQL python | `.github/codeql/python.yml` | `security-extended` over `tools/`, without `tools/bin` |
+| CodeQL actions | `.github/codeql/actions.yml` | `security-extended` over the workflows |
+| Severity gate | `tools/sarif_gate.py` | fails the job on any result at security severity 7.0 or more (high, critical) |
+| Schedule | `codeql.yml` | weekly on Monday, so a new CodeQL release's queries also read untouched code |
+| Local CI | `tools/local_ci.py` | each action replaced by its local equivalent; SARIF and artifact uploads and Scorecard only on GitHub |
+
+**Evidence:** With Robolectric's Maven fetch pointed at an empty local repository and a refused URL, `AppLocaleTest`, `WidgetContentTest` and `MigrationFrom1To2Test` failed with "Failed to fetch maven artifact" before the change and passed after it (SDK 30, 31, 34, 35); checked 2027-01-01.
+
+**Acceptance:** `python tools/local_ci.py --post` passes every job on the pull request's head commit, and `python tools/sarif_gate.py --selftest` and `python tools/local_ci.py --selftest` pass.
+
+**Not:** Retrying failed tests: it would hide the intermittent failures it is meant to remove. A self-hosted runner on this PC: the repository is public, and a fork's pull request would run code here.
+
+**Since:** 2027-01-01 · owner · agreed rewording
 
 ### O-R156 · Public repository
 
@@ -577,7 +609,8 @@ Each rule below was paid for by a defect; its Evidence names the findings ledger
 - R150 · Findings and evidence: `python tools/speccheck.py docs/SPEC.md`, a step of the "Build, test, lint" check, reports no BLOCK or ASK finding, and the table rows of `findings-ledger.md` are unchanged since the commit that moved them.
 - R152 · Constraint check before shipping: The checks in R148's Acceptance pass on the batch's merge commit.
 - R154 · Double hyphens in XML comments: `python tools/strings_review.py --check` passes, and the merged manifest builds.
-- R155 · How changes land: `gh api repos/haziaferi/emivita/rulesets/24953901` lists the four required checks, `deletion` and `non_fast_forward`, and an empty `bypass_actors`.
+- R155 · How changes land: `gh api repos/haziaferi/emivita/rulesets/24953901` lists the six required checks with no `integration_id`, `deletion` and `non_fast_forward`, and an empty `bypass_actors`.
+- R184 · CI independent of GitHub's runners: `python tools/local_ci.py --post` passes every job on the pull request's head commit, and `python tools/sarif_gate.py --selftest` and `python tools/local_ci.py --selftest` pass.
 - R156 · Public repository: `git log --format='%ae %ce'` lists only the owner's no-reply address, `noreply@github.com` as committer of web merges, and Dependabot's no-reply address; a scan of the tracked files finds no personal name, email or contact.
 - R157 · Comment length: `python tools/code_health.py --selftest` and `python tools/code_health.py --check` exit 0.
 - R158 · Standing practices: `ScreenSweepTest` runs in the "Build, test, lint" check; the other three rows are practices with nothing to run.

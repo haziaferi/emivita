@@ -39,8 +39,19 @@ in `proguard-rules.pro` (§7 R69); the gate reads the DEX, and CI runs it:
 
 The repository is public and CI runs (§7 R86). `master` takes changes only
 by pull request, merged when "Build, test, lint", "Release build, R8 gate",
-"Analyze (java-kotlin)" and "Dependency review" are green: work on a branch, push it, open the
-PR, and let the owner merge.
+"Analyze (java-kotlin)", "Analyze (python)", "Analyze (actions)" and "Dependency review"
+are green: work on a branch, push it, open the PR, and let the owner merge.
+
+Local CI is the check that counts (SPEC R184). `tools/local_ci.py` runs every
+pull-request job from the workflow files at the pushed commit, in a worktree under
+`_local-ci/`, with a local stand-in for each action (the CodeQL CLI lives in the
+main checkout's gitignored `tools/bin/codeql`). `--post` puts each job's result on
+the commit under its check name, which the ruleset accepts when GitHub refuses to
+run. About an hour; it needs PyYAML, `gh`, JDK 21 and the Android SDK.
+
+```bash
+timeout 3h python tools/local_ci.py --post > local-ci.log 2>&1; echo "EXIT=$?"
+```
 
 How changes land (SPEC R155, R183): pick the merge method per PR. Squash by default for
 feature and fix PRs (`gh pr merge N --squash`); rebase-merge (`--rebase`) when each
