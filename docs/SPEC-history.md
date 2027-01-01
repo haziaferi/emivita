@@ -53,5 +53,5 @@ Not a source of current rules: `SPEC.md` is. One line per change, newest at the 
 - 2026-11-23 · R150 · changed · history lines carry no commit; only ledger table rows are frozen · owner
 - 2026-11-23 · R156 · changed · 24 web merges with a personal address found; history rewrite decided · owner
 - 2026-11-23 · R165 · changed · DayRulesTest off UTC; export tests may pass UTC · owner
-- 2027-01-01 · R155 · changed · six required checks, from any source; local CI stands in when GitHub refuses · owner
-- 2027-01-01 · R184 · added · offline Robolectric images, CodeQL per language with a 7.0 gate, local CI from the workflows · owner
+- 2027-01-01 · R155 · changed · six required checks, from any source; a local result counts where GitHub ran no job of the name · owner
+- 2027-01-01 · R184 · added · Robolectric images via a pinned mirror, CodeQL per language with a 7.0 gate, local CI from the workflows · owner

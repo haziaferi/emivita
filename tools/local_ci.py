@@ -5,14 +5,14 @@
     python tools/local_ci.py --selftest
 
 Local CI is the check that counts (the owner's standing rule): every step of every job that runs
-on a pull request, at the exact commit GitHub has, in a fresh worktree under _local-ci/. The
+on a pull request, on what GitHub tests (REF merged into origin/master), in a worktree under _local-ci/. The
 steps come from .github/workflows/*.yml as they stand at that commit, so this copy cannot drift
 from GitHub's: a `run:` step runs as written under Git Bash, and each action is replaced by its
 local equivalent below. An action with no equivalent fails its step, so a new one must be given
 one here before local CI passes again.
 
   checkout                 the worktree itself, at REF (default: the current branch's upstream)
-  wrapper-validation       gradle-wrapper.jar against services.gradle.org's checksum
+  wrapper-validation       each gradle-wrapper.jar against the checksums of released Gradle versions
   setup-java / -android    JDK 21 and the Android SDK found on this PC
   setup-gradle             nothing: the local Gradle user home is the cache
   codeql-action init/analyze  the CodeQL CLI under tools/bin/codeql, same config file, same SARIF
@@ -23,8 +23,9 @@ one here before local CI passes again.
 
 GitHub-only, not run here: uploading SARIF to code scanning, uploading artifacts, and the
 Scorecard workflow (not a pull-request check). With --post, each job's result is posted to the
-commit as a commit status under the job's own check name, which the master ruleset accepts from
-any source (R155): that is how a green local run stands in when GitHub refuses to run a check.
+head commit as a commit status under the job's own check name (R155). GitHub requires every check
+run and status of a required name to pass, so the status stands in only where GitHub ran no job of
+that name; beside a failed GitHub run it cannot turn the check green.
 Every step gets the time limit its workflow gives it; a step over its limit is killed with its
 whole process tree and counts as failed.
 """
@@ -268,7 +269,7 @@ class Job:
         deadline = time.time() + minutes * 60
         print("\n== %s (%s, limit %g min)" % (self.name, self.wf, minutes))
         # Each GitHub job starts from a fresh checkout: nothing one job built or wrote reaches the next.
-        run_text(["git", "-C", self.r.src, "checkout", "-q", "-f", "--detach", self.r.sha], check=True)
+        run_text(["git", "-C", self.r.src, "checkout", "-q", "-f", "--detach", self.r.tested], check=True)
         run_text(["git", "-C", self.r.src, "clean", "-q", "-ffdx"], check=True)
         for i, step in enumerate(self.job.get("steps") or [], 1):
             label = substitute(step.get("name") or step.get("uses") or step.get("run", "")[:40], self.ctx)
@@ -313,7 +314,7 @@ class Job:
     def use_step(self, action, with_, log, minutes):
         r = self.r
         if action == "actions/checkout":
-            return True, "worktree at %s" % r.sha[:12]
+            return True, "worktree at %s" % (r.sha[:12] if r.tested == r.sha else "%s merged into origin/master" % r.sha[:12])
         if action == "gradle/actions/wrapper-validation":
             return validate_wrapper(r.src)
         if action == "actions/setup-java":
@@ -376,28 +377,49 @@ class Job:
             doc = json.load(f)
         run0 = (doc.get("runs") or [{}])[0]
         rules = sum(len(c.get("rules") or []) for c in [run0.get("tool", {}).get("driver", {})] + run0.get("tool", {}).get("extensions", []))
-        files = len(run0.get("artifacts") or [])
         self.not_local.append("upload of the %s SARIF to code scanning" % lang)
-        return True, "%d results, %d rules, %d files; upload is GitHub only" % (len(run0.get("results") or []), rules, files)
+        return True, "%d results, %d rules; upload is GitHub only" % (len(run0.get("results") or []), rules)
+
+
+def fetch(url):
+    with urllib.request.urlopen(url, timeout=60) as resp:
+        return resp.read().decode().strip()
 
 
 def validate_wrapper(src):
-    with open(os.path.join(src, "gradle", "wrapper", "gradle-wrapper.properties"), encoding="utf-8") as f:
-        m = re.search(r"gradle-([\d.]+(?:-[\w.]+)?)-(?:bin|all)\.zip", f.read())
-    if not m:
-        return False, "no Gradle version in gradle-wrapper.properties"
-    url = "https://services.gradle.org/distributions/gradle-%s-wrapper.jar.sha256" % m.group(1)
-    with urllib.request.urlopen(url, timeout=60) as resp:
-        want = resp.read().decode().strip()
+    """Every gradle-wrapper.jar must match the wrapper checksum of some released Gradle, as the action
+    requires: a jar is often older than the distribution the properties name. Matches are remembered in
+    _local-ci/wrapper-checksums.txt, so a known jar costs no request."""
     jars = glob.glob(os.path.join(src, "**", "gradle-wrapper.jar"), recursive=True)
-    bad = []
+    if not jars:
+        return False, "no gradle-wrapper.jar"
+    wanted = {}
     for jar in jars:
         with open(jar, "rb") as f:
-            if hashlib.sha256(f.read()).hexdigest() != want:
-                bad.append(os.path.relpath(jar, src))
-    if bad or not jars:
-        return False, "checksum differs from Gradle %s's: %s" % (m.group(1), ", ".join(bad) or "no wrapper jar")
-    return True, "%d wrapper jar(s) match Gradle %s" % (len(jars), m.group(1))
+            wanted.setdefault(hashlib.sha256(f.read()).hexdigest(), []).append(os.path.relpath(jar, src))
+    known_file = os.path.join(ROOT, "_local-ci", "wrapper-checksums.txt")
+    known = {}
+    if os.path.isfile(known_file):
+        with open(known_file, encoding="utf-8") as f:
+            known = dict(line.split() for line in f if line.strip())
+    missing = [s for s in wanted if s not in known]
+    if missing:
+        versions = json.loads(fetch("https://services.gradle.org/versions/all"))
+        for v in versions:
+            if not missing:
+                break
+            if v.get("snapshot") or v.get("nightly") or not v.get("wrapperChecksumUrl"):
+                continue
+            sha = fetch(v["wrapperChecksumUrl"])
+            if sha in missing:
+                known[sha] = v["version"]
+                missing.remove(sha)
+        os.makedirs(os.path.dirname(known_file), exist_ok=True)
+        with open(known_file, "w", encoding="utf-8") as f:
+            f.writelines("%s %s\n" % kv for kv in sorted(known.items()))
+    if missing:
+        return False, "no released Gradle has the wrapper checksum of %s" % ", ".join(p for s in missing for p in wanted[s])
+    return True, "%d wrapper jar(s), each a released Gradle's (%s)" % (len(jars), ", ".join(sorted({known[s] for s in wanted})))
 
 
 def keep_artifact(r, with_):
@@ -422,7 +444,7 @@ DEP_LINE = re.compile(r"[+\\]--- ([\w.-]+):([\w.-]+)(?::([^\s]+?))?(?: -> ([^\s]
 
 
 def gradle_deps(checkout, env, log, minutes):
-    """{group:name: version} over every configuration of :app, as Gradle resolves it."""
+    """{group:name: {versions}} over every configuration of :app, as Gradle resolves it."""
     code, _ = run_logged([os.path.join(checkout, "gradlew.bat" if WINDOWS else "gradlew"), "-q", ":app:dependencies"],
                          checkout, env, log + ".deps", minutes)
     if code != 0:
@@ -432,7 +454,7 @@ def gradle_deps(checkout, env, log, minutes):
         for line in f:
             m = DEP_LINE.search(line.rstrip())
             if m and (m.group(4) or m.group(3)):
-                found["%s:%s" % (m.group(1), m.group(2))] = m.group(4) or m.group(3)
+                found.setdefault("%s:%s" % (m.group(1), m.group(2)), set()).add(m.group(4) or m.group(3))
     return found
 
 
@@ -440,14 +462,14 @@ def dependency_review(r, log, minutes):
     """The pull request's added or changed Gradle packages against GitHub's advisory database,
     failing on any advisory that affects the new version (dependency-review-action's default bar)."""
     run_text(["git", "-C", ROOT, "fetch", "-q", "origin", "master"])
-    base = run_text(["git", "-C", ROOT, "merge-base", r.sha, "origin/master"], check=True).strip()
+    base = run_text(["git", "-C", ROOT, "merge-base", r.tested, "origin/master"], check=True).strip()
     base_dir = os.path.join(r.work, "base")
     if not os.path.isdir(base_dir):
         run_text(["git", "-C", ROOT, "worktree", "add", "--detach", base_dir, base], check=True)
     start = time.time()
     head = gradle_deps(r.src, r.env, log, minutes / 2)
     old = gradle_deps(base_dir, r.env, log + ".base", minutes / 2)
-    changed = sorted("%s@%s" % (k, v) for k, v in head.items() if old.get(k) != v)
+    changed = sorted("%s@%s" % (k, v) for k, vs in head.items() for v in vs if v not in old.get(k, ()))
     hits = []
     for i in range(0, len(changed), 50):
         args = ["gh", "api", "--paginate", "-X", "GET", "advisories", "-f", "ecosystem=maven", "-f", "per_page=100",
@@ -470,8 +492,12 @@ class Runner:
         if not ref:
             sys.exit("local_ci: no --ref and the branch has no upstream; push it first")
         self.sha = run_text(["git", "-C", ROOT, "rev-parse", ref + "^{commit}"], check=True).strip()
+        # Only code on one of this repository's own branches runs here, with this PC's credentials: never a fork's.
+        if not run_text(["git", "-C", ROOT, "branch", "-r", "--contains", self.sha, "--list", "origin/*"]).strip():
+            sys.exit("local_ci: %s is on no branch of origin; push it there first" % self.sha[:12])
         self.repo = run_text(["gh", "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"], cwd=ROOT).strip()
         self.on_github = bool(self.repo) and bool(run_text(["gh", "api", "repos/%s/commits/%s" % (self.repo, self.sha), "--jq", ".sha"]).strip())
+        self.tested = self.merge_commit(args.no_merge)
         self.work = os.path.join(ROOT, "_local-ci", self.sha[:12])
         self.src = os.path.join(self.work, "src")
         for wt in (self.src, os.path.join(self.work, "base")):
@@ -479,10 +505,22 @@ class Runner:
                 run_text(["git", "-C", ROOT, "worktree", "remove", "--force", wt])
         remove_tree(self.work)
         os.makedirs(self.work)
-        run_text(["git", "-C", ROOT, "worktree", "add", "--detach", self.src, self.sha], check=True)
+        run_text(["git", "-C", ROOT, "worktree", "add", "--detach", self.src, self.tested], check=True)
         self.bash = git_bash()
         self.codeql = find_codeql()
         self.env = self.environment()
+
+    def merge_commit(self, no_merge):
+        """What GitHub tests on a pull request: REF merged into origin/master (refs/pull/N/merge), built here
+        with merge-tree so no checkout moves. REF itself when it already contains master, or with --no-merge."""
+        if no_merge or subprocess.run(["git", "-C", ROOT, "merge-base", "--is-ancestor", "origin/master", self.sha]).returncode == 0:
+            return self.sha
+        tree = subprocess.run(["git", "-C", ROOT, "merge-tree", "--write-tree", "origin/master", self.sha],
+                              capture_output=True, text=True)
+        if tree.returncode != 0:
+            sys.exit("local_ci: %s does not merge cleanly into origin/master; rebase it first\n%s" % (self.sha[:12], tree.stdout))
+        return run_text(["git", "-C", ROOT, "commit-tree", tree.stdout.split()[0], "-p", "origin/master", "-p", self.sha,
+                         "-m", "local CI: merge %s into origin/master" % self.sha[:12]], check=True).strip()
 
     def environment(self):
         env = dict(os.environ)
@@ -521,12 +559,14 @@ def main():
     ap.add_argument("--job", action="append", help="run only the job with this check name (repeatable)")
     ap.add_argument("--post", action="store_true", help="post each job's result as a commit status")
     ap.add_argument("--keep", action="store_true", help="keep the worktrees afterwards")
+    ap.add_argument("--no-merge", action="store_true", help="test REF itself, not REF merged into origin/master")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest:
         return selftest()
     r = Runner(a)
-    print("local_ci: %s at %s%s" % (r.repo, r.sha, "" if r.on_github else " (NOT on GitHub)"))
+    print("local_ci: %s at %s%s%s" % (r.repo, r.sha, "" if r.on_github else " (NOT on GitHub)",
+                                      "" if r.tested == r.sha else ", tested merged into origin/master as " + r.tested[:12]))
     print("  bash %s\n  JDK %s\n  SDK %s\n  CodeQL %s" % (r.bash, r.env.get("JAVA_HOME"), r.env.get("ANDROID_HOME"), r.codeql))
     if a.post and not r.on_github:
         sys.exit("local_ci: --post needs a commit GitHub has; push it first")

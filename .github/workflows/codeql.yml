@@ -41,6 +41,11 @@ jobs:
     permissions:
       contents: read
       security-events: write
+    # Whole-tree analysis on pull requests too, as tools/local_ci.py runs it. Diff-informed mode prunes
+    # data flow to the changed lines, and a query that reports a missing flow then fires everywhere: on
+    # PR 74 java/improper-intent-verification flagged three receivers that do check their action.
+    env:
+      CODEQL_ACTION_DIFF_INFORMED_QUERIES: 'false'
     strategy:
       fail-fast: false
       matrix:
