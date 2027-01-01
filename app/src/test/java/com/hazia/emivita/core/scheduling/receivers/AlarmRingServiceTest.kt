@@ -4,6 +4,7 @@ import android.app.Application
 import android.app.Notification
 import android.content.Intent
 import android.os.Looper
+import android.os.SystemClock
 import androidx.test.core.app.ApplicationProvider
 import com.hazia.emivita.core.alarm.AlarmRingService
 import com.hazia.emivita.core.data.config.ReminderConfig
@@ -57,7 +58,8 @@ class AlarmRingServiceTest {
     }
 
     /** Runs the main looper until the ring loop is parked in its poll's delay (a task is
-     *  scheduled on the looper) or [until] holds, and says which. The ringer's settings
+     *  scheduled on the looper for later than now: a reply that lands after `idle()` is due
+     *  now, and does not count) or [until] holds, and says which. The ringer's settings
      *  read and the poll's Room query hop off Main and post back in real time, so this
      *  waits for them in real time. It used to sleep a fixed 15 ms instead: on a busy
      *  machine a step then passed with the query still out, each such step cost the loop
@@ -68,7 +70,7 @@ class AlarmRingServiceTest {
         while (true) {
             looper.idle()
             if (until()) return true
-            if (looper.nextScheduledTaskTime != Duration.ZERO) return false
+            if (looper.nextScheduledTaskTime.toMillis() > SystemClock.uptimeMillis()) return false
             check(System.nanoTime() < deadline) { "the ring loop neither parked in its delay nor finished within 10 s" }
             Thread.sleep(5)
         }
