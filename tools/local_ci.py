@@ -209,6 +209,25 @@ def run_text(cmd, cwd=None, check=False):
     return r.stdout
 
 
+def remove_tree(path):
+    """shutil.rmtree through Windows' long-path form (CodeQL's cache names pass 260 characters), also
+    for read-only files, retried once after a pause for a process letting go; raises if it survives."""
+    def writable(func, p, _):
+        os.chmod(p, 0o700)
+        func(p)
+    if WINDOWS and not path.startswith("\\\\?\\"):
+        path = "\\\\?\\" + os.path.abspath(path)
+    for _ in range(2):
+        if not os.path.exists(path):
+            return
+        try:
+            shutil.rmtree(path, onerror=writable)
+        except OSError:
+            time.sleep(5)
+    if os.path.exists(path):
+        raise RuntimeError("could not remove %s" % path)
+
+
 def kill_tree(proc):
     if WINDOWS:
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
@@ -320,7 +339,7 @@ class Job:
             return False, "CodeQL CLI not found (tools/bin/codeql or CODEQL_DIST)"
         lang, mode = with_["languages"], with_.get("build-mode", "none")
         db = os.path.join(self.r.work, "codeql-db", lang)
-        shutil.rmtree(db, ignore_errors=True)
+        remove_tree(db)
         os.makedirs(os.path.dirname(db), exist_ok=True)
         cfg = os.path.normpath(os.path.join(self.r.src, with_["config-file"])) if with_.get("config-file") else None
         cmd = [self.r.codeql, "database", "init" if mode == "manual" else "create", db, "--language=" + lang,
@@ -459,7 +478,7 @@ class Runner:
         for wt in (self.src, os.path.join(self.work, "base")):
             if os.path.isdir(wt):
                 run_text(["git", "-C", ROOT, "worktree", "remove", "--force", wt])
-        shutil.rmtree(self.work, ignore_errors=True)
+        remove_tree(self.work)
         os.makedirs(self.work)
         run_text(["git", "-C", ROOT, "worktree", "add", "--detach", self.src, self.sha], check=True)
         self.bash = git_bash()
@@ -539,7 +558,7 @@ def main():
         for wt in (r.src, os.path.join(r.work, "base")):
             if os.path.isdir(wt):
                 run_text(["git", "-C", ROOT, "worktree", "remove", "--force", wt])
-        shutil.rmtree(os.path.join(r.work, "codeql-db"), ignore_errors=True)
+        remove_tree(os.path.join(r.work, "codeql-db"))
     return 0 if results and all(ok for _, ok in results) else 1
 
 
