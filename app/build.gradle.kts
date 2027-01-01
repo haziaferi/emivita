@@ -1,3 +1,5 @@
+import java.time.Duration
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -483,6 +485,8 @@ configurations.all {
 // A failing test's message in the console, not only in the HTML report CI does
 // not keep (§7 R104): the tick test's timeout names its case only there.
 tasks.withType<Test>().configureEach {
+    // A test that waits forever fails instead of holding the build (CLAUDE.md, shared rules).
+    timeout = Duration.ofMinutes(30)
     testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
     // The screen sweep (§7 R131) draws every scrolled frame of every screen at 1080 px wide; on Gradle's default
     // 512 MB the test JVM died mid-run, twice, with no report.

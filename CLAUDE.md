@@ -112,8 +112,15 @@ build ships no x86 libs, so no emulator and no CI job can run it.
 ```bash
 adb devices
 rm -rf app/build/outputs/androidTest-results
-./gradlew connectedDebugAndroidTest > device.log 2>&1; echo "EXIT=$?"
+timeout 2h ./gradlew connectedDebugAndroidTest > device.log 2>&1; echo "EXIT=$?"
 ```
+
+The time limits on the device commands here are **placeholders, not measured**: no run has a
+recorded time (2027-01-01). Two hours is NeverTooManyBooks' slowest recorded suite, a larger one.
+Write down the time of the next real run and set each limit to about three times it. `EXIT=124`
+means the limit cut the run off: it failed. A cut-off run can leave the debug build installed and
+its rows in the real database, without the clean-up a finished run does: check both before the
+phone is used again, as the paragraphs below describe.
 
 Results land in `app/build/outputs/androidTest-results/connected/`. Same
 rules as for the build: clear the directory first, read the real exit code. The suite
@@ -126,7 +133,7 @@ uninstall deletes its data** — every suite run from R59 to R75 wiped the
 owner's phone (§7 R75). On a phone whose data matters, keep the APKs:
 
 ```bash
-./gradlew connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true > device.log 2>&1; echo "EXIT=$?"
+timeout 2h ./gradlew connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true > device.log 2>&1; echo "EXIT=$?"
 ```
 
 To seed or clean a device pass without the suite's uninstall, install both
@@ -137,7 +144,7 @@ afterwards; the data survives both (§7 R76).
 
 ```bash
 ./gradlew installDebug installDebugAndroidTest
-adb shell am instrument -w -e class com.hazia.emivita.PassSeedTest -e seedPass true com.hazia.emivita.test/androidx.test.runner.AndroidJUnitRunner
+timeout 30m adb shell am instrument -w -e class com.hazia.emivita.PassSeedTest -e seedPass true com.hazia.emivita.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
 Pseudolocale sweep (§7 R59) — every resource string renders accented, every
@@ -248,6 +255,21 @@ These hold in every Android/Gradle project here; the commands above say how they
   before an instrumented run. Both survive a failed compile, so parsing them hands back the previous
   run's numbers. Count from the XML, not Gradle's summary (a cached `UP-TO-DATE` test task reports a
   pass without running anything), and print the newest file's mtime beside the count.
+- **Every `Test` task has a time limit**, about three times a normal full run
+  (`tasks.withType<Test>().configureEach { timeout = Duration.ofMinutes(30) }`, with
+  `import java.time.Duration` as the script's first line: written in full, `java` means the Java plugin's
+  extension and fails; in a Groovy `build.gradle` it is `tasks.withType(Test).configureEach { … }`), and a
+  wait inside a test has its own (`withTimeout` under `runBlocking`). Gradle sets
+  none: on 2026-12-30 one hung test held a build lock for five hours. Device test tasks
+  (`connected…`, managed-device `…AndroidTest`) are not `Test` tasks, so that line misses them: run
+  the project's own device-test command (with the flags its section above gives) under the shell's
+  `timeout`, about three times its normal run (Bash tool). A run the limit cuts off may leave the debug
+  app and test APK installed and the suite's data on the device: check and restore them as that
+  section says. Never clean up with `gradlew --stop`, `adb kill-server` or `adb reboot`: other
+  sessions share the daemons of that Gradle version, the adb server and the phone.
+- **Every 3 hours from its start, check whatever still runs**: whether its output and its processor time
+  still move, and what it waits for. "Still running" is not an answer. Stop only a run you started, and find
+  the cause before starting it again.
 - **Lint demands real dashes, ellipses and `<plurals>`** the moment text lands in XML: write them that
   way first, with a quantity string at the call site rather than a formatted count. Fix what lint
   reports; do not baseline new findings.
