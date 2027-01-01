@@ -8,6 +8,7 @@ import com.hazia.emivita.core.di.AppContainer
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -34,10 +35,18 @@ class OneOffDoseWidgetRefreshTest {
     @After
     fun tearDown() = container.shutdown()
 
-    /** Waits until no refresh has arrived for longer than the 1 s debounce, and returns the count. */
+    /**
+     * Waits until no refresh has arrived for longer than the 1 s debounce, and returns the count.
+     * Fails after 30 s of refreshes that never stop: a wait inside a test has its own limit.
+     */
     private fun settled(): Int {
+        val deadline = System.nanoTime() + 30_000_000_000L
         var last = -1
-        while (refreshes.get() != last) { last = refreshes.get(); Thread.sleep(2_500) }
+        while (refreshes.get() != last) {
+            if (System.nanoTime() > deadline) fail("widget refreshes still arriving after 30 s (count ${refreshes.get()})")
+            last = refreshes.get()
+            Thread.sleep(2_500)
+        }
         return last
     }
 
