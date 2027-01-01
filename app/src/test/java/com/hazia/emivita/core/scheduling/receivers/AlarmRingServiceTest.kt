@@ -4,6 +4,7 @@ import android.app.Application
 import android.app.Notification
 import android.content.Intent
 import android.os.Looper
+import android.os.SystemClock
 import androidx.test.core.app.ApplicationProvider
 import com.hazia.emivita.core.alarm.AlarmRingService
 import com.hazia.emivita.core.data.config.ReminderConfig
@@ -56,22 +57,36 @@ class AlarmRingServiceTest {
         h.container.doseEventRepository.materializeIfAbsent(reminderId, medicineId, System.currentTimeMillis(), 1.0)!!
     }
 
-    /** Walks the looper's clock forward by [advance] in small steps with real
-     *  time between them: the ringer's settings read and the poll's Room query
-     *  each hop off Main and post back, and a hop only lands between steps.
-     *  Stops early once [until] holds. */
+    /** Runs the main looper until the ring loop is parked in its poll's delay (a task is
+     *  scheduled on the looper for later than now: a reply that lands after `idle()` is due
+     *  now, and does not count) or [until] holds, and says which. The ringer's settings
+     *  read and the poll's Room query hop off Main and post back in real time, so this
+     *  waits for them in real time. It used to sleep a fixed 15 ms instead: on a busy
+     *  machine a step then passed with the query still out, each such step cost the loop
+     *  five seconds of its ten minutes, and the ten-minute test failed in full-suite runs. */
+    private fun drain(until: () -> Boolean): Boolean {
+        val looper = shadowOf(Looper.getMainLooper())
+        val deadline = System.nanoTime() + 10_000_000_000L
+        while (true) {
+            looper.idle()
+            if (until()) return true
+            if (looper.nextScheduledTaskTime.toMillis() > SystemClock.uptimeMillis()) return false
+            check(System.nanoTime() < deadline) { "the ring loop neither parked in its delay nor finished within 10 s" }
+            Thread.sleep(5)
+        }
+    }
+
+    /** Walks the looper's clock forward by [advance] in steps, letting every hop
+     *  land before each step. Stops early once [until] holds. */
     private fun settle(advance: Duration, stepMillis: Long = 250, until: () -> Boolean) {
         var left = advance.toMillis()
         while (left > 0) {
-            Thread.sleep(15)
-            shadowOf(Looper.getMainLooper()).idle()
-            if (until()) return
+            if (drain(until)) return
             val step = minOf(stepMillis, left)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(step))
             left -= step
         }
-        Thread.sleep(15)
-        shadowOf(Looper.getMainLooper()).idle()
+        drain(until)
     }
 
     private fun ringIntent(doseEventId: Long): Intent {
