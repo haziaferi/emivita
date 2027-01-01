@@ -210,14 +210,20 @@ def run_text(cmd, cwd=None, check=False):
     return r.stdout
 
 
+def long_path(path):
+    """Windows' long-path form, past the 260-character limit that test report and CodeQL cache paths exceed."""
+    if WINDOWS and not path.startswith("\\\\?\\"):
+        return "\\\\?\\" + os.path.abspath(path)
+    return path
+
+
 def remove_tree(path):
     """shutil.rmtree through Windows' long-path form (CodeQL's cache names pass 260 characters), also
     for read-only files, retried once after a pause for a process letting go; raises if it survives."""
     def writable(func, p, _):
         os.chmod(p, 0o700)
         func(p)
-    if WINDOWS and not path.startswith("\\\\?\\"):
-        path = "\\\\?\\" + os.path.abspath(path)
+    path = long_path(path)
     for _ in range(2):
         if not os.path.exists(path):
             return
@@ -428,12 +434,12 @@ def keep_artifact(r, with_):
     for pattern in str(with_.get("path", "")).split("\n"):
         pattern = pattern.strip()
         for p in glob.glob(os.path.join(r.src, pattern), recursive=True) if pattern else []:
-            target = os.path.join(dest, os.path.relpath(p, r.src))
-            if os.path.isdir(p):
-                shutil.copytree(p, target, dirs_exist_ok=True)
+            target = long_path(os.path.join(dest, os.path.relpath(p, r.src)))
+            if os.path.isdir(long_path(p)):
+                shutil.copytree(long_path(p), target, dirs_exist_ok=True)
             else:
                 os.makedirs(os.path.dirname(target), exist_ok=True)
-                shutil.copy2(p, target)
+                shutil.copy2(long_path(p), target)
             kept += 1
     return "%d path(s) kept under artifacts/%s; the upload is GitHub only" % (kept, os.path.basename(dest))
 
