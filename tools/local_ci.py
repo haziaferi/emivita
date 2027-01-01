@@ -450,12 +450,11 @@ def dependency_review(r, log, minutes):
     changed = sorted("%s@%s" % (k, v) for k, v in head.items() if old.get(k) != v)
     hits = []
     for i in range(0, len(changed), 50):
-        args = ["gh", "api", "-X", "GET", "/advisories", "-f", "ecosystem=maven", "-f", "per_page=100"]
+        args = ["gh", "api", "--paginate", "-X", "GET", "advisories", "-f", "ecosystem=maven", "-f", "per_page=100",
+                "--jq", '.[] | "\\(.severity) \\(.ghsa_id) \\(.summary[:80])"']
         for pkg in changed[i:i + 50]:
             args += ["-f", "affects[]=" + pkg]
-        out = run_text(args, check=True)
-        for adv in json.loads(out or "[]"):
-            hits.append("%s %s %s" % (adv.get("severity"), adv.get("ghsa_id"), adv.get("summary", "")[:80]))
+        hits += [line for line in run_text(args, check=True).splitlines() if line.strip()]
     with open(log, "a", encoding="utf-8") as f:
         f.write("base %s, %d packages changed:\n%s\nadvisories:\n%s\n" % (base, len(changed), "\n".join(changed), "\n".join(hits) or "none"))
     return not hits, "%d packages added or changed against %s, %d advisories (%.0fs)" % (
