@@ -248,6 +248,9 @@ class Job:
         minutes = float(substitute(self.job.get("timeout-minutes", 360), self.ctx))
         deadline = time.time() + minutes * 60
         print("\n== %s (%s, limit %g min)" % (self.name, self.wf, minutes))
+        # Each GitHub job starts from a fresh checkout: nothing one job built or wrote reaches the next.
+        run_text(["git", "-C", self.r.src, "checkout", "-q", "-f", "--detach", self.r.sha], check=True)
+        run_text(["git", "-C", self.r.src, "clean", "-q", "-ffdx"], check=True)
         for i, step in enumerate(self.job.get("steps") or [], 1):
             label = substitute(step.get("name") or step.get("uses") or step.get("run", "")[:40], self.ctx)
             if not step_runs(step, self.ctx):
@@ -480,6 +483,10 @@ class Runner:
             env.pop("JAVA_HOME", None)
         if sdk:
             env["ANDROID_HOME"] = sdk
+        # The CodeQL bundle's actions extractor runs its own PowerShell script, which a Restricted execution
+        # policy refuses; this lets the processes started here run it, and changes no machine or user setting.
+        if WINDOWS:
+            env["PSExecutionPolicyPreference"] = "Bypass"
         return env
 
     def post(self, job, ok):
