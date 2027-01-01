@@ -253,7 +253,13 @@ These hold in every Android/Gradle project here; the commands above say how they
   `import java.time.Duration` as the script's first line: written in full, `java` means the Java plugin's
   extension and fails; in a Groovy `build.gradle` it is `tasks.withType(Test).configureEach { … }`), and a
   wait inside a test has its own (`withTimeout` under `runBlocking`). Gradle sets
-  none: on 2026-12-30 one hung test held a build lock for five hours.
+  none: on 2026-12-30 one hung test held a build lock for five hours. Device test tasks
+  (`connected…`, managed-device `…AndroidTest`) are not `Test` tasks, so that line misses them: run
+  the project's own device-test command (with the flags its section above gives) under the shell's
+  `timeout`, about three times its normal run (Bash tool). A run the limit cuts off may leave the debug
+  app and test APK installed and the suite's data on the device: check and restore them as that
+  section says. Never clean up with `gradlew --stop`, `adb kill-server` or `adb reboot`: other
+  sessions share the daemons of that Gradle version, the adb server and the phone.
 - **Every 3 hours from its start, check whatever still runs**: whether its output and its processor time
   still move, and what it waits for. "Still running" is not an answer. Stop only a run you started, and find
   the cause before starting it again.
