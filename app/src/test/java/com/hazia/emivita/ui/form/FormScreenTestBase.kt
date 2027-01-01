@@ -163,7 +163,7 @@ abstract class FormScreenTestBase {
         }
         val scroller = SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and hasScrollAction()
         // A list drawn from Room is empty, with nothing to scroll, until its query answers: on CI the
-        // Medicines list's row was looked for before it (NavTabSelectionTest, 2027-01-01).
+        // Medicines list's row was looked for before it (NavTabSelectionTest).
         waitFor("${m.description}, or a list to scroll to it") { inTop(m) || inTop(scroller) }
         var i = 0
         while (!fully() && i++ < 16) {
