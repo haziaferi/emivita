@@ -164,12 +164,14 @@ def github_context():
 def git_bash():
     if not WINDOWS:
         return shutil.which("bash") or "/bin/bash"
-    git = shutil.which("git")
-    root = os.path.dirname(os.path.dirname(git)) if git else r"C:\Program Files\Git"
-    bash = os.path.join(root, "bin", "bash.exe")
-    if not os.path.isfile(bash):
-        sys.exit("local_ci: Git Bash not found at %s" % bash)
-    return bash
+    # git.exe sits in cmd\, mingw64\bin\ or ucrt64\bin\ of the install; bash.exe in its bin\.
+    d = os.path.dirname(shutil.which("git") or r"C:\Program Files\Git\cmd\git.exe")
+    for _ in range(3):
+        bash = os.path.join(d, "bin", "bash.exe")
+        if os.path.isfile(bash):
+            return bash
+        d = os.path.dirname(d)
+    sys.exit("local_ci: Git Bash not found beside %s" % shutil.which("git"))
 
 
 def find_jdk21():
