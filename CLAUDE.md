@@ -112,8 +112,15 @@ build ships no x86 libs, so no emulator and no CI job can run it.
 ```bash
 adb devices
 rm -rf app/build/outputs/androidTest-results
-./gradlew connectedDebugAndroidTest > device.log 2>&1; echo "EXIT=$?"
+timeout 2h ./gradlew connectedDebugAndroidTest > device.log 2>&1; echo "EXIT=$?"
 ```
+
+The time limits on the device commands here are **placeholders, not measured**: no run has a
+recorded time (2027-01-01). Two hours is NeverTooManyBooks' slowest recorded suite, a larger one.
+Write down the time of the next real run and set each limit to about three times it. `EXIT=124`
+means the limit cut the run off: it failed. A cut-off run can leave the debug build installed and
+its rows in the real database, without the clean-up a finished run does: check both before the
+phone is used again, as the paragraphs below describe.
 
 Results land in `app/build/outputs/androidTest-results/connected/`. Same
 rules as for the build: clear the directory first, read the real exit code. The suite
@@ -126,7 +133,7 @@ uninstall deletes its data** — every suite run from R59 to R75 wiped the
 owner's phone (§7 R75). On a phone whose data matters, keep the APKs:
 
 ```bash
-./gradlew connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true > device.log 2>&1; echo "EXIT=$?"
+timeout 2h ./gradlew connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true > device.log 2>&1; echo "EXIT=$?"
 ```
 
 To seed or clean a device pass without the suite's uninstall, install both
@@ -137,7 +144,7 @@ afterwards; the data survives both (§7 R76).
 
 ```bash
 ./gradlew installDebug installDebugAndroidTest
-adb shell am instrument -w -e class com.hazia.emivita.PassSeedTest -e seedPass true com.hazia.emivita.test/androidx.test.runner.AndroidJUnitRunner
+timeout 30m adb shell am instrument -w -e class com.hazia.emivita.PassSeedTest -e seedPass true com.hazia.emivita.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
 Pseudolocale sweep (§7 R59) — every resource string renders accented, every
