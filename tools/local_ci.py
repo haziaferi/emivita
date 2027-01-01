@@ -198,7 +198,7 @@ def find_codeql():
     for base in [os.environ.get("CODEQL_DIST"), os.path.join(ROOT, "tools", "bin", "codeql"),
                  os.path.join(os.path.dirname(common), "tools", "bin", "codeql") if common else None]:
         if base and os.path.isfile(os.path.join(base, exe)):
-            return os.path.join(base, exe)
+            return os.path.normpath(os.path.join(base, exe))
     return None
 
 
@@ -318,7 +318,8 @@ class Job:
         lang, mode = with_["languages"], with_.get("build-mode", "none")
         db = os.path.join(self.r.work, "codeql-db", lang)
         shutil.rmtree(db, ignore_errors=True)
-        cfg = os.path.join(self.r.src, with_["config-file"]) if with_.get("config-file") else None
+        os.makedirs(os.path.dirname(db), exist_ok=True)
+        cfg = os.path.normpath(os.path.join(self.r.src, with_["config-file"])) if with_.get("config-file") else None
         cmd = [self.r.codeql, "database", "init" if mode == "manual" else "create", db, "--language=" + lang,
                "--source-root=" + self.r.src, "--overwrite"]
         if mode != "manual":
