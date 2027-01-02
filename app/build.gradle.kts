@@ -7,7 +7,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
-    id("org.jetbrains.kotlin.plugin.serialization") version "2.4.21"
+    id("org.jetbrains.kotlin.plugin.serialization") version "2.5.0"
 }
 
 // Pins the JDK used to actually RUN the Kotlin/Java compiler tasks for this
@@ -314,7 +314,7 @@ configurations.configureEach {
 
 dependencies {
     // Compose
-    val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
+    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
@@ -353,7 +353,7 @@ dependencies {
     // in-memory database precisely because this native library won't load under
     // Robolectric), so a bump here is only ever really verified by opening an
     // existing database on a real device.
-    implementation("net.zetetic:sqlcipher-android:4.19.1")
+    implementation("net.zetetic:sqlcipher-android:4.22.0")
     implementation("androidx.sqlite:sqlite:2.6.2")
     // Plain (non-SQLCipher) framework SQLite open helper -- migration tests
     // (spec §7 R11) build their "before" fixture with this rather than the
@@ -377,7 +377,7 @@ dependencies {
     // Biometric app-lock (optional toggle) -- pinned to the current stable
     // release; an alpha build is best avoided for an authentication/security
     // feature even in a personal-use app.
-    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.biometric:biometric:1.4.0")
 
     // SAF (sync-safe local backup export)
     implementation("androidx.documentfile:documentfile:1.1.0")
@@ -396,18 +396,18 @@ dependencies {
     // conflict with section 1's de-googled constraint -- not adopted in any batch.
 
     // JSON backup/restore
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     // AES-256 password-protected zip read/write (spec §9 #9) -- same shape as
     // Catima's (open-source) optional password-protected export/import, the
     // standard library for this on Android/Kotlin.
-    implementation("net.lingala.zip4j:zip4j:2.11.6")
+    implementation("net.lingala.zip4j:zip4j:2.12.0")
     
     // Charts (History's adherence trend chart, §9 #6) -- a stacked daily
     // bar (taken/skipped/missed), not a pie: Vico 2.x's cartesian module
     // only has line/column/candlestick layers, the pie layer Vico 1.x had
     // was dropped, so pie was never actually available at this pinned
     // version regardless of what an earlier comment here implied.
-    implementation("com.patrykandpatrick.vico:compose-m3:3.3.1")
+    implementation("com.patrykandpatrick.vico:compose-m3:3.4.0")
 
     // History calendar view (spec §5 ADR-0001 shopping list, §9 #6) -- the
     // Android-only `compose` artifact, not `compose-multiplatform`: this app
@@ -431,7 +431,7 @@ dependencies {
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
-    implementation("androidx.core:core-ktx:1.19.1")
+    implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.core:core-splashscreen:1.2.0")
 
     // Testing
@@ -447,11 +447,11 @@ dependencies {
     androidTestImplementation("androidx.test:rules:1.6.1")
     androidTestImplementation("androidx.test:core:1.6.1")
     androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
-    testImplementation("org.robolectric:robolectric:4.17")
+    testImplementation("org.robolectric:robolectric:4.18.1")
     // ApplicationProvider.getApplicationContext() for Robolectric-backed Room
     // repository tests (spec §7 R3 -- resolve()/tag-dedupe race-prone logic).
     testImplementation("androidx.test:core:1.6.1")
-    testImplementation("io.mockk:mockk:1.14.11")
+    testImplementation("io.mockk:mockk:1.14.13")
     testImplementation("app.cash.turbine:turbine:1.2.1")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     // Compose UI tests live in the UNIT test source set, driven by Robolectric,
@@ -481,7 +481,7 @@ dependencies {
 }
 configurations.all {
     resolutionStrategy {
-        force("org.jetbrains.kotlinx:kotlinx-serialization-core:1.11.0")
+        force("org.jetbrains.kotlinx:kotlinx-serialization-core:1.13.0")
     }
 }
 
