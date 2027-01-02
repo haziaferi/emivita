@@ -48,7 +48,7 @@ pull-request job from the workflow files on the pushed commit merged into
 action (the CodeQL CLI lives in the main checkout's gitignored `tools/bin/codeql`).
 `--post` puts each job's result on the commit under its check name. GitHub needs
 every run and status of a required name to pass, so a local result stands in only
-where GitHub ran no job of that name. About 35 minutes, 20 of them the traced
+where GitHub ran no job of that name. About 45 minutes, 30 of them the traced
 Kotlin build; it needs PyYAML, `gh`, JDK 21 and the Android SDK.
 
 ```bash

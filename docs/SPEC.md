@@ -218,13 +218,13 @@ Emivita reminds one person to take their medicines and keeps the record of what 
 | Analyze (actions) | `codeql.yml` analyze |
 | Dependency review | `dependency-review.yml` review |
 
-**Evidence:** GitHub's "Troubleshooting required status checks": "If a check and a commit status have the same name, both must pass when that name is required"; checked 2027-01-01. Not checked: the ruleset change to six checks with no source app is made once the pull request that adds R184 has green runs.
+**Evidence:** GitHub's "Troubleshooting required status checks": "If a check and a commit status have the same name, both must pass when that name is required"; checked 2027-01-01. Ruleset 24953901 requires the six checks with no `integration_id`, keeps `deletion`, `non_fast_forward` and the pull request rule, and has no bypass actors; set and read back 2027-01-02, after pull request 74 merged.
 
 **Acceptance:** `gh api repos/haziaferi/emivita/rulesets/24953901` lists the six required checks with no `integration_id`, `deletion` and `non_fast_forward`, and an empty `bypass_actors`.
 
 **Not:** A `code_scanning` rule in the ruleset: it waits for GitHub's analysis and cannot take a local result, so a refused run would block the merge; the severity gate sits in each Analyze job instead (R184).
 
-**Since:** 2027-01-01 · owner · agreed rewording
+**Since:** 2027-01-02 · owner · agreed rewording
 
 ### D-R183 · Merge method
 

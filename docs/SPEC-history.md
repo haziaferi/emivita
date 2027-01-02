@@ -55,3 +55,4 @@ Not a source of current rules: `SPEC.md` is. One line per change, newest at the 
 - 2026-11-23 · R165 · changed · DayRulesTest off UTC; export tests may pass UTC · owner
 - 2027-01-01 · R155 · changed · six required checks, from any source; a local result counts where GitHub ran no job of the name · owner
 - 2027-01-01 · R184 · added · Robolectric images via a pinned mirror, CodeQL per language with a 7.0 gate, local CI from the workflows · owner
+- 2027-01-02 · R155 · changed · ruleset 24953901 set to the six checks, any source, after pull request 74 · owner
