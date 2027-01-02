@@ -39,8 +39,12 @@ replay_pid*.log
 .DS_Store
 Thumbs.db
 
-# actionlint, fetched by hand for tools/workflow_check.py (docs/SPEC.md §7 R74); a binary, not source
+# actionlint, fetched by hand for tools/workflow_check.py (docs/SPEC.md §7 R74), and the CodeQL
+# CLI for tools/local_ci.py (R184); binaries, not source
 tools/bin/
+
+# tools/local_ci.py's worktrees, logs and report, one folder per commit (R184)
+/_local-ci/
 
 # The §10 triad and device runs write their logs at the root (CLAUDE.md).
 /*.log

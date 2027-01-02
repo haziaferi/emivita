@@ -1,0 +1,12 @@
+# CodeQL for the Python gates under tools/ (docs/SPEC.md R184). They read the repository and
+# call git, gh and Gradle, so the extended security queries (command and path injection) are
+# the ones that matter; tools/bin holds downloaded binaries, never sources.
+name: Emivita python
+
+queries:
+  - uses: security-extended
+
+paths:
+  - tools
+paths-ignore:
+  - tools/bin

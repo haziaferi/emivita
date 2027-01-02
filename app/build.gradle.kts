@@ -1,4 +1,7 @@
+import java.io.StringWriter
+import java.security.MessageDigest
 import java.time.Duration
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -482,6 +485,47 @@ configurations.all {
     }
 }
 
+// SPEC:R184 Robolectric's Android images come through Gradle and its cache, never from a download during the tests:
+// Maven Central answered those with HTTP 429 on CI. One entry per SDK a test runs on (robolectric.properties and every
+// @Config(sdk)); a missing one fails the test at once with "no artifacts found", and the versions are Robolectric 4.17's.
+val robolectricImages = listOf(
+    // SDK, image, SHA-256: pinned because the jars come from a mirror (settings.gradle.kts); from Maven Central's copies.
+    Triple(30, "11-robolectric-6757853", "7f4accae465a47e75e7591877b98e71fb982a908cffc4ba4b3ca0319cb6a0a10"),
+    Triple(31, "12-robolectric-7732740", "ee2dbe28bfe63ddce34a2d631c6168c131f78a4cb58caeb4d832988e936760cb"),
+    Triple(34, "14-robolectric-10818077", "3fdac2d463f431c6b8d83b9d0ca739e795de75fffedee648c6761bd4bd864701"),
+    Triple(35, "15-robolectric-13954326", "06c4c8602d6db7486266a982bc55834ed6dfebd62a0b88daca204139ecf142cb"),
+)
+// One configuration per image: in a shared one, Gradle's version conflict resolution keeps only the newest.
+val robolectricAndroidAll: List<Configuration> = robolectricImages.map { (sdk, version, _) ->
+    configurations.create("robolectricAndroidAll$sdk") {
+        isCanBeConsumed = false
+        isTransitive = false
+        dependencies.add(project.dependencies.create("org.robolectric:android-all-instrumented:$version-i7"))
+    }
+}
+val robolectricDepsFile = layout.buildDirectory.file("robolectric/robolectric-deps.properties")
+val robolectricDeps = tasks.register("robolectricDeps") {
+    val jars: FileCollection = files(robolectricAndroidAll)
+    val pins = robolectricImages.associate { (_, version, sha) -> "android-all-instrumented-$version-i7.jar" to sha }
+    val out = robolectricDepsFile
+    inputs.files(jars)
+    outputs.file(out)
+    doLast {
+        val map = Properties()
+        jars.files.forEach {
+            val digest = MessageDigest.getInstance("SHA-256")
+            it.inputStream().buffered().use { s -> val buf = ByteArray(1 shl 16); while (true) { val n = s.read(buf); if (n < 0) break; digest.update(buf, 0, n) } }
+            val sha = digest.digest().joinToString("") { b -> "%02x".format(b) }
+            check(sha == pins[it.name]) { "${it.name}: SHA-256 $sha, pinned ${pins[it.name]}" }
+            map["org.robolectric:android-all-instrumented:" + it.name.removePrefix("android-all-instrumented-").removeSuffix(".jar")] =
+                it.absolutePath
+        }
+        val lines = StringWriter().also { w -> map.store(w, null) }.toString().lines()
+        out.get().asFile.apply { parentFile.mkdirs() }
+            .writeText(lines.filter { it.isNotBlank() && !it.startsWith("#") }.sorted().joinToString("\n", postfix = "\n"))
+    }
+}
+
 // A failing test's message in the console, not only in the HTML report CI does
 // not keep (§7 R104): the tick test's timeout names its case only there.
 tasks.withType<Test>().configureEach {
@@ -496,4 +540,8 @@ tasks.withType<Test>().configureEach {
     // SPEC:R165 a zone with an offset and DST everywhere, CI's UTC runner included: UTC alone hides offset bugs.
     // A scheduling test may pin a zone of its own, never UTC.
     systemProperty("user.timezone", "Europe/Rome")
+    // SPEC:R184 Robolectric reads its Android images from the file robolectricDeps writes.
+    dependsOn(robolectricDeps)
+    inputs.files(robolectricDeps).withPropertyName("robolectricDeps").withPathSensitivity(PathSensitivity.NONE)
+    systemProperty("robolectric-deps.properties", robolectricDepsFile.get().asFile.absolutePath)
 }

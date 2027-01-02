@@ -1,0 +1,8 @@
+# CodeQL for the app (docs/SPEC.md R184). security-and-quality is security-extended plus
+# reliability and maintainability queries; only security results carry a severity, so only they
+# can trip the gate. No paths-ignore: for a traced build the database holds what was compiled,
+# which is the debug variant's main sources and the Room and Compose code generated for them.
+name: Emivita java-kotlin
+
+queries:
+  - uses: security-and-quality

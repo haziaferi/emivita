@@ -1,61 +1,85 @@
-# CodeQL static analysis (docs/SPEC.md §7 R74; Appendix E F-19, medTimer's
-# codeql.yml re-typed for this repository). Modest value for an app with no
-# INTERNET permission, and not zero: the SQL strings in Migrations.kt and the
-# zip handling in BackupZipWriter.kt are exactly what its java-kotlin queries
-# look at.
+# CodeQL, advanced setup (docs/SPEC.md R184; §7 R74). One job per language, each with its own
+# config under .github/codeql/:
 #
-# On a PRIVATE repository the analysis runs on any plan, but the upload to
-# code scanning needs GitHub Advanced Security. So while the repository is
-# private the results are kept as a run artifact instead, and the day it is
-# public the upload switches itself back on. Every action is pinned to a
-# commit SHA with its version beside it (tools/workflow_check.py).
+#   java-kotlin  the app: Room over SQLCipher (the SQL in Migrations.kt and the DAOs KSP
+#                generates), the backup zip, AlarmManager, notifications and their
+#                PendingIntents, exported receivers. Kotlin has no build-mode none, so the
+#                debug variant is built under the tracer; unit and device tests are never
+#                compiled by assembleDebug, so they stay out of the database.
+#   python       tools/, the gates CI runs.
+#   actions      these workflows: untrusted input reaching a run line, write permissions.
+#
+# The gate step fails a job on any result of security severity 7.0 or more (high, critical):
+# the owner's bar for failing a pull request. The same job names are posted by
+# tools/local_ci.py when GitHub refuses to run them. Every action is pinned to a commit SHA
+# with its version beside it (tools/workflow_check.py).
 name: CodeQL
 
 on:
   push:
-    branches: [master, main]
+    branches: [master]
   pull_request:
-    branches: [master, main]
+    branches: [master]
+  # Weekly, so new queries in a CodeQL release also look at code no pull request touches.
   schedule:
     - cron: '43 14 * * 1'
+  workflow_dispatch:
 
+# A newer push to a pull request makes the older analysis moot; master's runs all finish,
+# since each one is the baseline later pull requests are compared with.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   analyze:
-    name: Analyze (java-kotlin)
+    name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: ${{ matrix.timeout }}
     permissions:
-      # Required for every code-scanning upload.
-      security-events: write
-      # The two a private repository needs in addition.
-      actions: read
       contents: read
+      security-events: write
+    # Whole-tree analysis on pull requests too, as tools/local_ci.py runs it. Diff-informed mode prunes
+    # data flow to the changed lines, and a query that reports a missing flow then fires everywhere: on
+    # PR 74 java/improper-intent-verification flagged three receivers that do check their action.
+    env:
+      CODEQL_ACTION_DIFF_INFORMED_QUERIES: 'false'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: java-kotlin
+            build-mode: manual
+            timeout: 90
+          - language: python
+            build-mode: none
+            timeout: 20
+          - language: actions
+            build-mode: none
+            timeout: 20
 
     steps:
       - name: Check out
+        timeout-minutes: 5
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@6f2ac81f5cd81fe351a197ba0b00d91d03cd2aee # v4.39.0
         with:
-          languages: java-kotlin
+          persist-credentials: false
 
-      # The same toolchain ci.yml uses: JDK 21 for the daemon and the
-      # toolchain, the SDK action for licences, AGP's sdkDownload for API 37.
+      # The toolchain ci.yml uses: JDK 21 for the daemon and the toolchain, the SDK action
+      # for licences, AGP's sdkDownload for API 37.
       - name: Set up JDK 21
+        timeout-minutes: 10
+        if: matrix.build-mode == 'manual'
         uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
           java-version: '21'
 
       - name: Set up Android SDK
+        timeout-minutes: 10
+        if: matrix.build-mode == 'manual'
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         # The default list asks for the legacy `tools` package, which
         # cmdline-tools 16 no longer has; sdkmanager then exits 1.
@@ -63,25 +87,43 @@ jobs:
           packages: platform-tools
 
       - name: Set up Gradle
+        timeout-minutes: 10
+        if: matrix.build-mode == 'manual'
         uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
 
-      # A manual build rather than autobuild: CodeQL's Kotlin extractor needs
-      # to see the compile, and the debug variant is enough for it. Without
-      # --no-build-cache, setup-gradle's restored cache answers the compile
-      # tasks FROM-CACHE, kotlinc never runs, and the analysis finds no code.
+      - name: Initialize CodeQL
+        timeout-minutes: 15
+        uses: github/codeql-action/init@6f2ac81f5cd81fe351a197ba0b00d91d03cd2aee # v4.39.0
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          config-file: ./.github/codeql/${{ matrix.language }}.yml
+
+      # kotlinc must run, and inside the traced process: --no-build-cache so no compile task
+      # is answered FROM-CACHE, --no-daemon and an in-process compiler so no daemon started
+      # outside the trace (a local run's, say) does the compiling unseen.
       - name: Build
-        run: ./gradlew assembleDebug --no-build-cache --stacktrace
+        timeout-minutes: 60
+        if: matrix.build-mode == 'manual'
+        run: ./gradlew assembleDebug --no-build-cache --no-daemon -Pkotlin.compiler.execution.strategy=in-process --stacktrace
 
       - name: Perform CodeQL analysis
+        timeout-minutes: 45
         uses: github/codeql-action/analyze@6f2ac81f5cd81fe351a197ba0b00d91d03cd2aee # v4.39.0
         with:
-          category: '/language:java-kotlin'
-          output: sarif
-          upload: ${{ github.event.repository.private && 'never' || 'always' }}
+          category: '/language:${{ matrix.language }}'
+          output: sarif-results
+
+      - name: No high or critical security result
+        timeout-minutes: 5
+        run: python3 tools/sarif_gate.py --min-severity 7.0 sarif-results
 
       - name: Keep the SARIF as an artifact
+        timeout-minutes: 10
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: CodeQL SARIF
-          path: sarif
+          name: codeql-sarif-${{ matrix.language }}
+          path: sarif-results
           retention-days: 14
+          if-no-files-found: ignore

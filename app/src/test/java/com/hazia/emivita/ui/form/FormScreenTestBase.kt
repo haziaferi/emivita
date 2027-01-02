@@ -161,12 +161,15 @@ abstract class FormScreenTestBase {
             val n = runCatching { top(m).fetchSemanticsNode() }.getOrNull() ?: return false
             return abs(n.boundsInWindow.height - n.size.height) < 1.5f && n.boundsInWindow.height > 0f && n.boundsInWindow.bottom <= height
         }
+        val scroller = SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and hasScrollAction()
+        // A list drawn from Room is empty, with nothing to scroll, until its query answers: on CI the
+        // Medicines list's row was looked for before it (NavTabSelectionTest).
+        waitFor("${m.description}, or a list to scroll to it") { inTop(m) || inTop(scroller) }
         var i = 0
         while (!fully() && i++ < 16) {
             val n = runCatching { top(m).fetchSemanticsNode() }.getOrNull()
             val dy = if (n == null) height * 0.4f else (n.positionInWindow.y + n.size.height) - height * 0.6f
-            top(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and hasScrollAction())
-                .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, dy) }
+            top(scroller).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, dy) }
             settle()
         }
         check(fully()) { "${m.description} never came fully into view" }
